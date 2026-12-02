@@ -706,7 +706,8 @@
     function setStatus(mode){ var st=D.status||{}, bad=Object.keys(st).filter(function(k){ return !/^ok/.test(st[k]); }), chip=document.getElementById("status"), txt=document.getElementById("statusText");
       if(mode==="saved"){ chip.className="status-chip off"; txt.textContent="Saved copy · "+timeLabel(D.fetchedAt)+" · refreshing…"; }
       else if(mode==="stale"){ chip.className="status-chip warn"; txt.textContent="Saved copy · "+timeLabel(D.fetchedAt)+" (live refresh failed)"; }
-      else { chip.className="status-chip"+(bad.length?" warn":""); txt.textContent=bad.length?"Partially live":"Live from Google Sheets"; }
+      else if(mode==="loading"){ chip.className="status-chip off"; txt.textContent="Live · loading "+(D.auditPending||[]).join(" & ")+" audits…"; }
+      else { chip.className="status-chip"+(bad.length?" warn":""); txt.textContent=(D.auditFailed&&D.auditFailed.length)?"Partially live · "+D.auditFailed.join(" & ")+" audits not read":(bad.length?"Partially live":"Live from Google Sheets"); }
       chip.title=Object.keys(st).map(function(k){ return k+": "+st[k]; }).join("\n"); document.getElementById("through").textContent=U.dateLabel(D.through)+(D.ordersThrough&&D.ordersThrough<D.through?" · orders to "+U.dateLabel(D.ordersThrough):""); }
     function chips(){
       var qs=PER.filter(function(p){ return p.kind==="q"; }), ms=PER.filter(function(p){ return p.kind==="r"; });
@@ -752,12 +753,12 @@
       gF.addEventListener("change", onD); gT.addEventListener("change", onD); })();
     var keys=Object.keys(CFG.REGISTERS).filter(function(k){ return CFG.REGISTERS[k]; });
     var regP=Promise.all(keys.map(loadRegister)).then(function(res){ keys.forEach(function(k,i){ R[k]=res[i]; }); R._v=1; if(D){ MEMO={}; render(); } });
-    var liveP=APP.load();
+    var liveP=APP.load(function(fast){ shownPrint=APP.fingerprint(fast); show(fast,"loading"); });   /* everything but the slow main audit sheet, straight away */
     APP.loadSaved().then(function(saved){
       if(saved && !D){ shownPrint=APP.fingerprint(saved); show(saved,"saved"); }
       return liveP.then(function(d){ var fp=APP.fingerprint(d), ok=!Object.keys(d.status||{}).some(function(k){ return !/^ok/.test(d.status[k]); });
-        if(D && !ok){ setStatus("stale"); return; }
-        if(D && fp===shownPrint){ D.status=d.status; D.fetchedAt=d.fetchedAt; setStatus("live"); } else show(d,"live");
+        if(D && !ok && !D.partial && D.fetchedAt && (Date.now()-new Date(D.fetchedAt).getTime())<6*3600000){ setStatus("stale"); return; }
+        if(D && fp===shownPrint && !D.partial){ D.status=d.status; D.fetchedAt=d.fetchedAt; setStatus("live"); } else show(d,"live");
         APP.save(d); });
     }).catch(function(err){ if(D){ setStatus("stale"); return; } document.getElementById("content").innerHTML='<div class="panel empty">Could not load data: '+esc(err&&err.message||err)+'</div>'; });
   }
