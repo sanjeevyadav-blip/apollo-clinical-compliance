@@ -181,7 +181,8 @@
       var st=D.status||{}, bad=Object.keys(st).filter(function(k){ return !/^ok/.test(st[k]); }), chip=document.getElementById("status"), txt=document.getElementById("statusText");
       if(mode==="saved"){ chip.className="status-chip off"; txt.textContent="Saved copy · "+timeLabel(D.fetchedAt)+" · refreshing…"; }
       else if(mode==="stale"){ chip.className="status-chip warn"; txt.textContent="Saved copy · "+timeLabel(D.fetchedAt)+" (live refresh failed)"; }
-      else { chip.className="status-chip"+(bad.length?" warn":""); txt.textContent = bad.length ? "Partially live" : "Live from Google Sheets"; }
+      else if(mode==="loading"){ chip.className="status-chip off"; txt.textContent="Live · loading "+(D.auditPending||[]).join(" & ")+" audits…"; }
+      else { chip.className="status-chip"+(bad.length?" warn":""); txt.textContent = (D.auditFailed&&D.auditFailed.length) ? "Partially live · "+D.auditFailed.join(" & ")+" audits not read" : (bad.length ? "Partially live" : "Live from Google Sheets"); }
       chip.title=Object.keys(st).map(function(k){ return k+": "+st[k]; }).join("\n")+(D.fetchedAt?"\nRead at "+timeLabel(D.fetchedAt):"");
       document.getElementById("through").textContent=U.dateLabel(D.through)+(D.ordersThrough&&D.ordersThrough<D.through?" · orders to "+U.dateLabel(D.ordersThrough):"");
     }
@@ -195,7 +196,7 @@
       document.getElementById("dFrom").value=s; document.getElementById("dTo").value=e;
       document.getElementById("rangeLabel").innerHTML=U.dateLabel(s)+" &ndash; "+U.dateLabel(e)+(PM?' &middot; compared with <b>'+esc(pv.label)+'</b>':'');
       Array.prototype.forEach.call(document.querySelectorAll("#periodChips .chip"), function(c){ c.classList.toggle("on", c.dataset.q===(p.qk||"")); });
-      var notes=[]; if(M.audit.incomplete && opts.usesAudits!==false) notes.push("<b>Audit data is incomplete for this period.</b> "+M.audit.missing.map(function(m){ return esc(m.type)+" audits are held only from "+(m.from?U.dateLabel(m.from):"(none)"); }).join("; ")+". Audit-based numbers cover what the live sheets still hold.");
+      var notes=[]; if(M.audit.incomplete && opts.usesAudits!==false) notes.push("<b>Audit data is incomplete for this period.</b> "+M.audit.missing.map(function(m){ return m.pending ? esc(m.type)+" audits are still loading (the main audit sheet is slow to answer)"+(m.to?" — shown only up to "+U.dateLabel(m.to)+" for now":"") : m.failed ? esc(m.type)+" audits couldn\u2019t be read from the main audit sheet"+(m.to?" — shown only up to "+U.dateLabel(m.to)+" (past data)":"") : esc(m.type)+" audits are held only from "+(m.from?U.dateLabel(m.from):"(none)"); }).join("; ")+". Audit-based numbers cover what the live sheets still hold.");
       var wn=waitNote(M, U.dateLabel); if(wn) notes.push(wn);
       document.getElementById("notes").innerHTML=notes.map(note).join("");
       var ctx={D:D, M:M, PM:PM, p:p, pv:pv, s:s, e:e, periods:PER, auditCmp:!!(PM&&!PM.audit.incomplete&&!M.audit.incomplete)};
@@ -227,13 +228,15 @@
       run();
     }
     /* 1) draw the saved copy at once (if any)  2) read the sheets live in the background  3) redraw only if something changed */
-    var liveP=APP.load();
+    /* the first step (everything except the slow main audit sheet) replaces the saved copy at once, so tickets,
+       orders and the "Data through" day are current while PDS / Non Pharma audits finish loading */
+    var liveP=APP.load(function(fast){ shownPrint=APP.fingerprint(fast); show(fast, "loading"); });
     APP.loadSaved().then(function(saved){
       if(saved && !D){ shownPrint=APP.fingerprint(saved); show(saved, "saved"); }
       return liveP.then(function(d){
         var fp=APP.fingerprint(d), healthy=!Object.keys(d.status||{}).some(function(k){ return !/^ok/.test(d.status[k]); });
-        if(D && !healthy){ setStatus("stale"); return; }          /* keep the good saved copy on screen */
-        if(D && fp===shownPrint){ D.status=d.status; D.fetchedAt=d.fetchedAt; setStatus("live"); }
+        if(D && !healthy && !D.partial && D.fetchedAt && (Date.now()-new Date(D.fetchedAt).getTime())<6*3600000){ setStatus("stale"); return; }   /* keep a recent good saved copy over a partial reading */
+        if(D && fp===shownPrint && !D.partial){ D.status=d.status; D.fetchedAt=d.fetchedAt; setStatus("live"); }
         else show(d, "live");
         APP.save(d);
       });

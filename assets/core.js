@@ -101,10 +101,13 @@
   function arcCacheGet(key){ return arcIdb().then(function(db){ return new Promise(function(res){ try{ var q=db.transaction("kv").objectStore("kv").get(key); q.onsuccess=function(){ var v=q.result; res(v && (Date.now()-v.t)<86400000 ? v.d : null); }; q.onerror=function(){ res(null); }; }catch(e){ res(null); } }); }).catch(function(){ return null; }); }
   function arcCachePut(key, d){ return arcIdb().then(function(db){ try{ db.transaction("kv","readwrite").objectStore("kv").put({t:Date.now(), d:d}, key); }catch(e){} }).catch(function(){}); }
   function arcSeq(list, fn, failVal){ var out=[], p=Promise.resolve(); list.forEach(function(x,i){ p=p.then(function(){ /* a past sheet that doesn't answer in 45s counts as failed, so one slow file can't hold up the page */ return Promise.race([fn(x,i), new Promise(function(res){ setTimeout(function(){ res(failVal===undefined?null:failVal); }, 45000); })]); }).then(function(v){ out[i]=v; }); }); return p.then(function(){ return out; }); }
-  function loadArchivesAll(){
-    return arcCacheGet("core_v4").then(function(hit){ if(hit) return hit;
-      return arcSeq(ARCHIVE_SOURCES, function(s){ return loadChecklist(s).catch(function(){ return null; }); }).then(function(list){
-        if(list.every(function(x){ return x; })) arcCachePut("core_v4", list); return list; }); });
+  /* past sheets are cached one by one (24 h), so one sheet that won't answer doesn't force the others to be re-read */
+  function loadArchiveOne(s){ var key="core_v5|"+s.file+"|"+s.sheet;
+    return arcCacheGet(key).then(function(hit){ if(hit) return hit;
+      return loadChecklist(s).then(function(x){ arcCachePut(key, x); return x; }); });
+  }
+  function loadArchiveList(idx){   /* idx = positions in ARCHIVE_SOURCES; one at a time, 45 s cap each; result aligned with idx */
+    return arcSeq(idx, function(i){ return loadArchiveOne(ARCHIVE_SOURCES[i]).catch(function(){ return null; }); });
   }
   function normParam(n){ return String(n||"").toLowerCase().replace(/\(\s*\d+\s*points?\s*\)/g," ").replace(/[^a-z]+/g," ").replace(/\s+/g," ").trim(); }
   /* re-order an archive row's parameter scores to the live checklist (matched by name) */
@@ -159,8 +162,11 @@
     if(field.length||row.length){row.push(field);rows.push(row);}
     return rows;
   }
+  /* each attempt gets 120 s (the main audit workbook can hang far longer than that); a failed attempt is retried twice */
   function fetchText(url, tries){ tries=tries==null?2:tries;
-    return fetch(url+"&_ts="+Date.now(),{cache:"no-store"}).then(function(r){ if(!r.ok) throw new Error("http "+r.status); return r.text(); })
+    var ctl = root.AbortController ? new AbortController() : null, tm = ctl ? setTimeout(function(){ ctl.abort(); }, 120000) : null;
+    return fetch(url+"&_ts="+Date.now(), ctl ? {cache:"no-store", signal:ctl.signal} : {cache:"no-store"}).then(function(r){ if(!r.ok) throw new Error("http "+r.status); return r.text(); })
+      .then(function(t){ if(tm) clearTimeout(tm); if(/^\s*<(!doctype|html)/i.test(t)) throw new Error("sheet returned an error page"); return t; }, function(e){ if(tm) clearTimeout(tm); throw e; })
       .catch(function(e){ if(tries<=0) throw e; return new Promise(function(res){ setTimeout(res, 1200*(3-tries)+Math.random()*800); }).then(function(){ return fetchText(url, tries-1); }); }); }
   function gvizCsv(file, base, tq, headers){
     return fetchText("https://docs.google.com/spreadsheets/d/"+file+"/gviz/tq?tqx=out:csv"+(headers?"&headers="+headers:"")+"&"+base+(tq?"&tq="+encodeURIComponent(tq):"")).then(parseCSV);
@@ -362,37 +368,59 @@
     });
   }
 
-  function load(){
-    var status={}, arcPartial=false;
-    function guard(name, p, fb){ return p.then(function(v){ status[name]="ok"; return v; }).catch(function(e){ status[name]="error: "+(e&&e.message||e); return fb; }); }
-    return Promise.all([
-      guard("Audit checklists", Promise.all(AUDIT_SOURCES.map(function(s){ return loadChecklist(s).catch(function(){ status["Audit checklists"]="partial"; return {rows:[],defs:[]}; }); })), []),
+  /* The main audit workbook (CFG.FILE_AUDIT: PDS / Non Pharma audit tabs) can take minutes to answer, or not answer at all.
+     load(onFast) therefore works in two steps: as soon as every other sheet is in, onFast(D) gets a first copy with
+     D.auditPending listing the audit types still loading; the promise then resolves with the full copy. A type whose
+     sheet failed is listed in D.auditFailed, its status is not "ok", and save() refuses to keep that copy. */
+  function load(onFast){
+    var status={};
+    function guard(name, p, fb){ return p.then(function(v){ if(!status[name]) status[name]="ok"; return v; }).catch(function(e){ status[name]="error: "+(e&&e.message||e); return fb; }); }
+    var isSlow=function(s){ return s.file===CFG.FILE_AUDIT; };
+    var liveRes=AUDIT_SOURCES.map(function(){ return undefined; }), arcRes=ARCHIVE_SOURCES.map(function(){ return undefined; });
+    var liveP=AUDIT_SOURCES.map(function(s,i){ return loadChecklist(s).then(function(x){ liveRes[i]=x; }, function(){ liveRes[i]=null; }); });
+    var fastIdx=[], slowIdx=[]; ARCHIVE_SOURCES.forEach(function(s,i){ (isSlow(s)?slowIdx:fastIdx).push(i); });
+    function arcRun(idx){ return loadArchiveList(idx).then(function(list){ list.forEach(function(x,k){ arcRes[idx[k]] = x||null; }); }); }
+    var other=Promise.all([
       guard("PDS Cancellation reviews", loadCancellation(), []),
       guard("Consults (Extract 1)", loadConsultsDay(), []),
       guard("Consults by doctor", loadConsultsDoc(), []),
       guard("Consult & Diagnostics tickets", loadTicketsData(), []),
       guard("Medicine tickets", loadTicketsMedicine(), []),
-      guard("Orders", loadOrders(), []),
-      guard("Past audit sheets", loadArchivesAll().then(function(list){ if(list.some(function(x){ return !x; })) arcPartial=true; return list.map(function(x){ return x||{rows:[],defs:[]}; }); }), [])
-    ]).then(function(r){
-      var defs={}, audits=[];
-      (r[0]||[]).forEach(function(x,i){ defs[AUDIT_SOURCES[i].type]=x.defs||[]; audits=audits.concat(x.rows||[]); });
-      /* past data (last entry of r): per type, keep archive rows only where the live tab has nothing, then align parameter scores to the live checklist */
-      var arcRes=r[r.length-1]||[];
+      guard("Orders", loadOrders(), [])
+    ]);
+    var fastLive=Promise.all(liveP.filter(function(p,i){ return !isSlow(AUDIT_SOURCES[i]); })), fastArc=arcRun(fastIdx);
+    var slowArc=fastArc.then(function(){ return arcRun(slowIdx); });   /* after the fast ones, so they don't compete */
+    var slowLive=Promise.all(liveP.filter(function(p,i){ return isSlow(AUDIT_SOURCES[i]); }));
+    function build(r, final){
+      var st={}; Object.keys(status).forEach(function(k){ st[k]=status[k]; });
+      var defs={}, audits=[], pending=[], failed=[];
+      AUDIT_SOURCES.forEach(function(src,i){ var x=liveRes[i];
+        if(x===undefined){ if(pending.indexOf(src.type)<0) pending.push(src.type); return; }
+        if(x===null){ if(failed.indexOf(src.type)<0) failed.push(src.type); return; }
+        defs[src.type]=x.defs||[]; audits=audits.concat(x.rows||[]); });
+      var arcPend=ARCHIVE_SOURCES.some(function(s,i){ return arcRes[i]===undefined; }), arcFail=ARCHIVE_SOURCES.some(function(s,i){ return arcRes[i]===null; });
       AUDIT_SOURCES.forEach(function(src){ var t=src.type, live=audits.filter(function(a){ return a.type===t; }), arc=[];
-        arcRes.forEach(function(x,i){ if(ARCHIVE_SOURCES[i].type!==t||!x.rows) return;
+        arcRes.forEach(function(x,i){ if(ARCHIVE_SOURCES[i].type!==t||!x||!x.rows) return;
           if(!defs[t]||!defs[t].length) defs[t]=x.defs||[];
           x.rows.forEach(function(r0){ var row={}; for(var k in r0) row[k]=r0[k]; row.arc=1; row.pv=r0.pv?alignPv(defs[t], x.defs||[], r0.pv):null; arc.push(row); }); });
         audits=audits.concat(cutArchive(live, arc)); });
-      if(status["Audit checklists"]==="partial") status["Audit checklists"]="partial (one sheet failed)";
-      if(arcPartial) status["Past audit sheets"]="partial (a past sheet failed)";
-      var D={audits:audits, defs:defs, cancels:r[1], consultsDay:r[2], consultsDoc:r[3], tickets:r[4].concat(r[5]), orders:r[6], status:status, fetchedAt:new Date()};
+      st["Audit checklists"] = pending.length ? "loading "+pending.join(" / ")+"…" : (failed.length ? "partial ("+failed.join(" / ")+" sheet failed)" : "ok");
+      st["Past audit sheets"] = arcPend ? "loading…" : (arcFail ? "partial (a past sheet failed)" : "ok");
+      var D={audits:audits, defs:defs, cancels:r[0], consultsDay:r[1], consultsDoc:r[2], tickets:r[3].concat(r[4]), orders:r[5], status:st, fetchedAt:new Date(), auditPending:pending, auditFailed:failed, partial:!final};
       var tMax=D.tickets.reduce(function(m,x){ return x.date>m?x.date:m; },""), oMax=D.orders.reduce(function(m,x){ return x.date>m?x.date:m; },"");
       /* dates run to the latest ticket day; ticket rates use only days the Orders tab already has */
       D.through = tMax||oMax||null; D.ordersThrough = oMax||null; D.ticketsThrough = tMax||null;   /* "Data through" = last day in the ticket sheet */
-      D.auditFrom={}; D.audits.forEach(function(a){ if(a.a && (!D.auditFrom[a.type]||a.a<D.auditFrom[a.type])) D.auditFrom[a.type]=a.a; });
-      D.medicineRows = r[5].length;
+      D.auditFrom={}; D.auditTo={}; D.audits.forEach(function(a){ if(a.a && (!D.auditFrom[a.type]||a.a<D.auditFrom[a.type])) D.auditFrom[a.type]=a.a; if(a.a && (!D.auditTo[a.type]||a.a>D.auditTo[a.type])) D.auditTo[a.type]=a.a; });
+      D.medicineRows = r[4].length;
       return D;
+    }
+    return Promise.all([other, fastLive, fastArc]).then(function(res){
+      var r=res[0];
+      var slowDone=false; Promise.all([slowLive, slowArc]).then(function(){ slowDone=true; });
+      return Promise.resolve().then(function(){
+        if(onFast && !slowDone){ try{ onFast(build(r, false)); }catch(e){ if(root.console) console.error(e); } }
+        return Promise.all([slowLive, slowArc]);
+      }).then(function(){ return build(r, true); });
     });
   }
 
@@ -413,7 +441,7 @@
       }catch(e){ res(null); } }); }).catch(function(){ return null; });
   }
   function save(D){
-    var bad=Object.keys(D.status||{}).some(function(k){ return !/^ok/.test(D.status[k]); });
+    var bad=D.partial || (D.auditFailed&&D.auditFailed.length) || Object.keys(D.status||{}).some(function(k){ return !/^ok/.test(D.status[k]); });
     if(bad) return Promise.resolve(false);            /* never overwrite a good copy with a partial one */
     return idb().then(function(db){ return new Promise(function(res){
       try{ var tx=db.transaction(IDB_STORE,"readwrite"); tx.objectStore(IDB_STORE).put({D:D, savedAt:Date.now()}, SAVE_KEY);
@@ -509,7 +537,9 @@
     A.score=A.scored?A.sum/A.scored*100:null; A.passPct=A.scored?A.pass/A.scored*100:null; A.criticalPct=A.scored?A.zero/A.scored*100:null;
     A.nonZeroAvg=A.nzN?A.nzSum/A.nzN*100:null; A.coverage=A.consults?A.audits/A.consults*100:null; A.leadDonePct=A.leads?A.leadsDone/A.leads*100:null;
     A.projects=PROJECTS.map(function(p){ return P[p]; });
-    A.missing=SCORED.filter(function(p){ var f=D.auditFrom[p]; return !f || f>s; }).map(function(p){ return {type:p, from:D.auditFrom[p]||null}; });
+    var pend=D.auditPending||[], fail=D.auditFailed||[], to=D.auditTo||{};
+    A.missing=SCORED.filter(function(p){ var f=D.auditFrom[p]; if(!f || f>s) return true; return (pend.indexOf(p)>=0 || fail.indexOf(p)>=0) && (!to[p] || to[p]<e); })
+      .map(function(p){ return {type:p, from:D.auditFrom[p]||null, pending:pend.indexOf(p)>=0, failed:fail.indexOf(p)>=0, to:to[p]||null}; });
     A.incomplete=A.missing.length>0;
     M.audit=A; M.fulfilPct = fulT ? fulC/fulT*100 : null;
     /* cancellations */
