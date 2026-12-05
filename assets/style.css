@@ -69,6 +69,9 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .periodbar .range{margin-left:auto;font-size:11.5px;color:var(--ink-soft)} .periodbar .range b{color:var(--ink);font-family:var(--font-mono)}
 .dates{display:flex;align-items:center;gap:6px}
+.cmpsel{display:flex;align-items:center;gap:6px} .cmpsel select{font-family:var(--font-mono);font-size:11.5px;border:1px solid var(--line-strong);border-radius:6px;padding:4px 7px;background:var(--surface);color:var(--ink);cursor:pointer} .cmpsel select.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+@media print{ .cmpsel{display:none !important} }
+
 .dates input{font-family:var(--font-mono);font-size:11.5px;border:1px solid var(--line-strong);border-radius:6px;padding:4px 7px;background:var(--surface);color:var(--ink)}
 
 /* sections + panels */

@@ -167,6 +167,7 @@
       (opts.intro?'<p class="page-intro">'+opts.intro+'</p>':'')+
       '<div class="periodbar"><span class="lbl">Range</span><div class="chips" id="periodChips"></div>'+
       '<div class="dates"><input type="date" id="dFrom" aria-label="From"><span style="color:var(--ink-soft);font-size:11px">to</span><input type="date" id="dTo" aria-label="To"></div>'+
+      '<div class="cmpsel"><span class="lbl">Compare with</span><select id="cmpSel" aria-label="Compare with"><option value="">Previous period</option></select></div>'+
       '<span class="range" id="rangeLabel"></span></div>'+
       '<div id="notes"></div><div id="content"><div class="loading">Reading the audit, ticket, consult and order sheets…</div></div>'+
       (opts.guide?'<div class="section-label"><span class="n">?</span>How to read this page &middot; in short</div><div class="howto">'+opts.guide+'</div>':'')+
@@ -224,7 +225,9 @@
         document.getElementById("periodChips").addEventListener("click", function(ev){ var t=ev.target.closest?ev.target.closest(".chip"):ev.target; if(!t||!t.dataset||!t.dataset.s) return; RANGE={start:t.dataset.s,end:t.dataset.e,qk:t.dataset.q}; saveRange(); run(); });
         var onDate=function(){ if(dF.value&&dT.value&&dF.value<=dT.value){ RANGE={start:dF.value,end:dT.value}; saveRange(); run(); } };
         dF.addEventListener("change", onDate); dT.addEventListener("change", onDate);
+        document.getElementById("cmpSel").addEventListener("change", function(){ if(!APP.setCompare) return; APP.setCompare(this.value); this.classList.toggle("on", !!this.value); run(); });
       }
+      var cs=document.getElementById("cmpSel"); if(APP.compareOptions){ cs.innerHTML=APP.compareOptions(D); cs.classList.toggle("on", !!APP.getCompare()); } else cs.parentNode.style.display="none";
       run();
     }
     /* 1) draw the saved copy at once (if any)  2) read the sheets live in the background  3) redraw only if something changed */
