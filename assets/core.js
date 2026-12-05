@@ -193,12 +193,12 @@
     {type:"PDS", file:"1XCoF7l4JQErbJZ5YjOgFZrxFQG4yj0zTLkj5JaNHApQ", sheet:"PDS Audit Sheet", headers:3},
     {type:"PDS", file:"1DXn_iATm0mbtv2Q1vUWibIsIVA-OPBGz-SArLqO1tQY", sheet:"PDS Audit Sheet", headers:3},
     {type:"PDS", file:"1JgnvytRhNYKEyRepjo9mQC2xn0xXT4JWK6j3Vy0SxFY", sheet:"PDS Audit Sheet", headers:3},   /* Oct 2026 PDS light copy */
-    {type:"PDS", file:"1FNcmLqzsVhMJMDqq6Qd2RwMVIpfGcL-JPG73PItrqlM", sheet:"PDS Audit Sheet", headers:3},   /* Nov 2026 copy of the audit workbook */
+    {type:"PDS", file:"1GFnfg-l2iRhTXQMJ6s3LL0YtiSnRK_0WD6AVrLYYkGY", sheet:"PDS Audit Sheet", headers:3},   /* Nov 2026 light copy (values only) */
     {type:"Non Pharma", file:"1oAGOQkq4Oi67JhhlS1f8mzdlclgIkScaNZ7e5dcLtw8", sheet:"Non Pharma Audit Sheet", headers:3},
     {type:"Non Pharma", file:"1XCoF7l4JQErbJZ5YjOgFZrxFQG4yj0zTLkj5JaNHApQ", sheet:"Non Pharma Audit Sheet", headers:3},
     {type:"Non Pharma", file:"1DXn_iATm0mbtv2Q1vUWibIsIVA-OPBGz-SArLqO1tQY", sheet:"Non Pharma Audit Sheet", headers:3},
     {type:"Non Pharma", file:"1evS7P62DSEsrOed1Zf4T_Etf1QIRoIFchuA3YeYJtls", sheet:"Non Pharma Audit Sheet", headers:3},   /* Oct 2026 Non Pharma light copy */
-    {type:"Non Pharma", file:"1FNcmLqzsVhMJMDqq6Qd2RwMVIpfGcL-JPG73PItrqlM", sheet:"Non Pharma Audit Sheet", headers:3},   /* Nov 2026 copy of the audit workbook */
+    {type:"Non Pharma", file:"1GFnfg-l2iRhTXQMJ6s3LL0YtiSnRK_0WD6AVrLYYkGY", sheet:"Non Pharma Audit Sheet", headers:3},   /* Nov 2026 light copy (values only) */
     {type:"PDS- Mounjaro", file:"1PL-yTfCm6ZJa2gOtcXV_C1clCK0DSMY844FxtnDhckw", sheet:"PDS Mounjaro Audits from Jun 26", headers:0, hdrFix:{at:15, label:"Patient identification - -Age, Weight, Height, Marital Status, LMP (female patients)"}},
     {type:"PDS- Mounjaro", file:"1GUocnux4UV3hDTs0fgQuRF9HHN1VJo4sj1j2kd4YkMA", sheet:"WLP_Audit_PDS-Mounjaro_Import", headers:0},   /* Sep–Oct 2026 Mounjaro (the live PDS-Mounjaro tab was reset in Nov) */
     {type:"WLP - Non Pharma", file:"1PL-yTfCm6ZJa2gOtcXV_C1clCK0DSMY844FxtnDhckw", sheet:"BS WLP from Feb 2026", headers:0}
