@@ -116,13 +116,23 @@
   function loadArchiveList(idx){   /* idx = positions in ARCHIVE_SOURCES; one at a time, 45 s cap each; result aligned with idx */
     return arcSeq(idx, function(i){ return loadArchiveOne(ARCHIVE_SOURCES[i]).catch(function(){ return null; }); });
   }
-  function normParam(n){ return String(n||"").toLowerCase().replace(/\(\s*\d+\s*points?\s*\)/g," ").replace(/[^a-z]+/g," ").replace(/\s+/g," ").trim(); }
-  /* re-order an archive row's parameter scores to the live checklist (matched by name) */
-  function alignPv(liveDefs, arcDefs, pv){
-    if(!pv) return null; var A=arcDefs.map(function(d){ return normParam(d.name); });
-    return liveDefs.map(function(d){ var n=normParam(d.name), j=A.indexOf(n);
+  var NP_MEMO={};
+  function normParam(n){ var key=String(n||""); if(NP_MEMO.hasOwnProperty(key)) return NP_MEMO[key];
+    return (NP_MEMO[key]=key.toLowerCase().replace(/\(\s*\d+\s*points?\s*\)/g," ").replace(/[^a-z]+/g," ").replace(/\s+/g," ").trim()); }
+  /* re-order an archive row's parameter scores to the live checklist (matched by name). The column mapping is
+     worked out once per (live list, archive list) pair, not once per row — per row it cost several seconds. */
+  var ALIGN_MEMO={live:null, arc:null, map:null};
+  function alignMap(liveDefs, arcDefs){
+    if(ALIGN_MEMO.live===liveDefs && ALIGN_MEMO.arc===arcDefs) return ALIGN_MEMO.map;
+    var A=arcDefs.map(function(d){ return normParam(d.name); });
+    var map=liveDefs.map(function(d){ var n=normParam(d.name), j=A.indexOf(n);
       if(j<0) for(var k=0;k<A.length;k++){ if(A[k] && n && (A[k].indexOf(n)>=0 || n.indexOf(A[k])>=0)){ j=k; break; } }
-      return j>=0 ? pv[j] : null; });
+      return j; });
+    ALIGN_MEMO={live:liveDefs, arc:arcDefs, map:map}; return map;
+  }
+  function alignPv(liveDefs, arcDefs, pv){
+    if(!pv) return null; var m=alignMap(liveDefs, arcDefs);
+    return m.map(function(j){ return j>=0 ? pv[j] : null; });
   }
 
   /* ---------- helpers ---------- */
